@@ -73,6 +73,8 @@ func (a *App) Run(ctx context.Context, args []string) error {
 		return a.project(ctx, args[1:])
 	case "access":
 		return a.access(ctx, args[1:])
+	case "link":
+		return a.link(ctx, args[1:])
 	case "skill":
 		return a.skill(args[1:])
 	case "update":
@@ -96,11 +98,13 @@ Usage:
   pageferry keys create [--name <key-name>] [--api-url <url>]
   pageferry keys rename <key-id> <key-name> [--api-url <url>]
   pageferry keys revoke <key-id> [--api-url <url>]
-  pageferry access <draft-id|file> [--public | --password <password> | --email <address>]
-                 [--sign-out-readers] [--api-url <url>]
+  pageferry access <draft-id|file> [--public | --password <password> | --link |
+                 --email <address|@domain> [--invite]] [--sign-out-readers] [--api-url <url>]
+  pageferry link <draft-id|file> [--expires <duration>] [--email <address>] [--path </path>]
+                 [--api-url <url>]
   pageferry upload <file|directory> [--draft <id>] [--new] [--name <filename>]
                    [--project <slug>] [--build] [--description <text>] [--temporary <duration>]
-                   [--public | --password <password> | --email <address>]
+                   [--public | --password <password> | --link | --email <address|@domain> [--invite]]
                    [--env <NAME=value>] [--secret <NAME=value>]
                    [--workers-dev] [--api-url <url>]
   pageferry validate <file|directory> [--name <filename>]
@@ -362,10 +366,10 @@ func (a *App) whoami(ctx context.Context, args []string) error {
 
 func (a *App) upload(ctx context.Context, args []string) error {
 	if len(args) == 1 && isHelp(args[0]) {
-		fmt.Fprintln(a.out, "Usage: pageferry upload <file|directory> [--draft <id>] [--new] [--name <filename>] [--alt-text <text>] [--transcript-file <path>] [--preview-title <text>] [--preview-description <text>] [--preview-image <url|bundle-path>] [--preview-image-alt <text>] [--canonical-url <url>] [--site-name <text>] [--preview-type <type>] [--twitter-card <type>] [--twitter-site <handle>] [--twitter-creator <handle>] [--preview-meta <og:key=value>] [--build] [--description <text>] [--temporary <duration>] [--public | --password <password> | --email <address>] [--env <NAME=value>] [--secret <NAME=value>] [--workers-dev] [--api-url <url>]")
+		fmt.Fprintln(a.out, "Usage: pageferry upload <file|directory> [--draft <id>] [--new] [--name <filename>] [--alt-text <text>] [--transcript-file <path>] [--preview-title <text>] [--preview-description <text>] [--preview-image <url|bundle-path>] [--preview-image-alt <text>] [--canonical-url <url>] [--site-name <text>] [--preview-type <type>] [--twitter-card <type>] [--twitter-site <handle>] [--twitter-creator <handle>] [--preview-meta <og:key=value>] [--build] [--description <text>] [--temporary <duration>] [--public | --password <password> | --link | --email <address|@domain> [--invite]] [--env <NAME=value>] [--secret <NAME=value>] [--workers-dev] [--api-url <url>]")
 		return nil
 	}
-	spec := map[string]bool{"api-url": true, "draft": true, "new": false, "name": true, "alt-text": true, "transcript-file": true, "preview-title": true, "preview-description": true, "preview-image": true, "preview-image-alt": true, "canonical-url": true, "site-name": true, "preview-type": true, "twitter-card": true, "twitter-site": true, "twitter-creator": true, "preview-meta": true, "description": true, "project": true, "temporary": true, "public": false, "password": true, "email": true, "env": true, "secret": true, "workers-dev": false, "build": false}
+	spec := map[string]bool{"api-url": true, "draft": true, "new": false, "name": true, "alt-text": true, "transcript-file": true, "preview-title": true, "preview-description": true, "preview-image": true, "preview-image-alt": true, "canonical-url": true, "site-name": true, "preview-type": true, "twitter-card": true, "twitter-site": true, "twitter-creator": true, "preview-meta": true, "description": true, "project": true, "temporary": true, "public": false, "password": true, "email": true, "link": false, "invite": false, "env": true, "secret": true, "workers-dev": false, "build": false}
 	options, positional, err := parseOptions(args, spec)
 	if err != nil {
 		return err
@@ -506,7 +510,7 @@ func (a *App) upload(ctx context.Context, args []string) error {
 		request.Preview = preview
 	}
 	if access != nil {
-		request.Access = &api.UploadAccess{Mode: access.Mode, Password: access.Password, Emails: access.Emails}
+		request.Access = &api.UploadAccess{Mode: access.Mode, Password: access.Password, Emails: access.Emails, Invite: access.Invite}
 	}
 	request.Env, err = parseAssignments(optionValues(options["env"]))
 	if err != nil {
@@ -604,6 +608,7 @@ func (a *App) upload(ctx context.Context, args []string) error {
 			fmt.Fprintf(a.out, "Expires: %s\n", *response.ExpiresAt)
 		}
 	}
+	a.printAccessExtras(response.AccessURL, response.AccessURLExpiresAt, response.Invitations)
 	for _, warning := range uniqueStrings(append(warnings, response.Warnings...)) {
 		fmt.Fprintf(a.errOut, "warning: %s\n", warning)
 	}

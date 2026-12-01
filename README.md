@@ -94,11 +94,21 @@ pageferry keys revoke <key-id>
 
 Change a draft's access without publishing a new version. Pass the original upload
 path (when it is saved locally) or its 12-character draft ID; `--sign-out-readers`
-also invalidates every reader session and pending magic link:
+also invalidates every reader session, pending magic link or code, and private link:
 
 ```sh
-pageferry access report.html --email reader@example.com
+pageferry access report.html --email reader@example.com --email @team.example --invite
+pageferry access report.html --link            # prints the page's private link
 pageferry access abc123def456 --public --sign-out-readers
+```
+
+Create a pre-authenticated link for a password, email, or link page. It opens the page
+without the password or email step until it expires (default 7 days, 10 years for
+`--link` pages; `--expires` takes 30m, 12h, 7d or 1y, up to 10 years):
+
+```sh
+pageferry link report.html --expires 30d
+pageferry link abc123def456 --path /slides/3
 ```
 
 Check whether the installed release is current with:
@@ -225,8 +235,10 @@ pageferry upload app.html --password 'a long password' \
 pageferry upload app.html --email reader@example.com
 ```
 
-These options are repeatable. Password and email access are mutually exclusive. Email
-access is accepted, but magic-link delivery awaits the future SMTP/API integration. Use
+These options are repeatable. `--password`, `--email`, and `--link` are mutually exclusive.
+`--email` takes addresses or `@domain` entries; readers sign in with an emailed magic link
+or 6-digit code, and `--invite` emails each listed address a personal 7-day link.
+`--link` publishes a page that opens only through the private link printed after upload. Use
 `pageferry access <draft-id|file> --public` to remove access protection without re-publishing.
 
 ## Static sites and Slidev decks

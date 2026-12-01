@@ -67,6 +67,8 @@ type UploadAccess struct {
 	Mode     string   `json:"mode,omitempty"`
 	Password string   `json:"password,omitempty"`
 	Emails   []string `json:"emails,omitempty"`
+	// Invite emails each listed address a personal link valid for 7 days.
+	Invite bool `json:"invite,omitempty"`
 }
 
 // DraftAccessRequest changes a draft's reader access without publishing a
@@ -75,12 +77,40 @@ type DraftAccessRequest struct {
 	Mode     string   `json:"mode,omitempty"`
 	Password string   `json:"password,omitempty"`
 	Emails   []string `json:"emails,omitempty"`
+	Invite   bool     `json:"invite,omitempty"`
 }
 
 type DraftAccessResponse struct {
-	DraftID      string   `json:"draftId"`
-	AccessMode   string   `json:"accessMode"`
-	AccessEmails []string `json:"accessEmails"`
+	DraftID            string            `json:"draftId"`
+	AccessMode         string            `json:"accessMode"`
+	AccessEmails       []string          `json:"accessEmails"`
+	AccessURL          string            `json:"accessUrl"`
+	AccessURLExpiresAt string            `json:"accessUrlExpiresAt"`
+	Invitations        *InvitationResult `json:"invitations"`
+}
+
+// InvitationResult reports the invitation emails sent after an access change.
+type InvitationResult struct {
+	Sent    []string `json:"sent"`
+	Skipped []string `json:"skipped"`
+	Failed  []struct {
+		Email string `json:"email"`
+		Error string `json:"error"`
+	} `json:"failed"`
+}
+
+// AccessLinkRequest asks for a pre-authenticated link to a protected page.
+type AccessLinkRequest struct {
+	ExpiresIn int64  `json:"expiresIn,omitempty"`
+	Email     string `json:"email,omitempty"`
+	Path      string `json:"path,omitempty"`
+}
+
+type AccessLinkResponse struct {
+	DraftID    string `json:"draftId"`
+	AccessMode string `json:"accessMode"`
+	URL        string `json:"url"`
+	ExpiresAt  string `json:"expiresAt"`
 }
 
 type UploadResponse struct {
@@ -96,7 +126,11 @@ type UploadResponse struct {
 	ExpiresAt     *string  `json:"expiresAt"`
 	Warnings      []string `json:"warnings"`
 	AccessMode    string   `json:"accessMode"`
-	ContentKind   string   `json:"contentKind"`
+	// AccessURL is the private link of a `link` mode page.
+	AccessURL          string            `json:"accessUrl"`
+	AccessURLExpiresAt string            `json:"accessUrlExpiresAt"`
+	Invitations        *InvitationResult `json:"invitations"`
+	ContentKind        string            `json:"contentKind"`
 	// Group is "page" for HTML and site builds, "asset" for uploaded files.
 	Group          string `json:"group"`
 	ProjectSlug    string `json:"projectSlug"`
@@ -213,6 +247,13 @@ func (c *Client) UpdateDraftAccess(ctx context.Context, draftID string, request 
 }
 
 // SignOutDraftReaders invalidates every reader session and pending magic link.
+// CreateAccessLink returns a signed link that opens a protected page directly.
+func (c *Client) CreateAccessLink(ctx context.Context, draftID string, request AccessLinkRequest) (AccessLinkResponse, error) {
+	var response AccessLinkResponse
+	err := c.do(ctx, http.MethodPost, "/api/drafts/"+url.PathEscape(draftID)+"/links", request, &response)
+	return response, err
+}
+
 func (c *Client) SignOutDraftReaders(ctx context.Context, draftID string) error {
 	var response struct{}
 	return c.do(ctx, http.MethodPost, "/api/drafts/"+url.PathEscape(draftID)+"/sign-out-readers", nil, &response)
