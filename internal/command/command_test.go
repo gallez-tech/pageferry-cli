@@ -258,6 +258,17 @@ func TestValidateReportsWarningsAndPolicyErrors(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "HTML is nested more than 512 levels deep.") {
 		t.Fatalf("error = %v", err)
 	}
+
+	// The parser stops at the nesting limit, so check that other policy errors
+	// still come with warnings using a document that parses but is too large.
+	oversized := filepath.Join(t.TempDir(), "large.html")
+	if err := os.WriteFile(oversized, []byte("<p>"+strings.Repeat("x", 600*1024)+"</p>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err = app.Run(context.Background(), []string{"validate", oversized})
+	if err == nil || !strings.Contains(err.Error(), "maximum is") {
+		t.Fatalf("error = %v", err)
+	}
 	if !strings.Contains(errOut.String(), "No <title> found") || !strings.Contains(errOut.String(), `No <meta name="viewport"> found`) {
 		t.Fatalf("stderr = %q", errOut.String())
 	}
