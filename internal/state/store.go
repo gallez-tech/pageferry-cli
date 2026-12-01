@@ -13,7 +13,10 @@ type Config struct {
 }
 
 type Credentials struct {
-	APIKey    string    `json:"apiKey,omitempty"`
+	APIKey string `json:"apiKey,omitempty"`
+	// APIURL is the origin the key was issued for. The CLI never sends the
+	// saved key anywhere else.
+	APIURL    string    `json:"apiUrl,omitempty"`
 	UpdatedAt time.Time `json:"updatedAt,omitempty"`
 }
 

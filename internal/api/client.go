@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -223,7 +224,20 @@ func ValidateOrigin(raw string) (string, error) {
 	if parsed.RawQuery != "" || parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/") {
 		return "", fmt.Errorf("invalid API URL %q (paths, queries, and fragments are not allowed)", raw)
 	}
+	// Plain http would send the API key in cleartext; allow it only for a
+	// server on this machine.
+	if parsed.Scheme == "http" && !isLoopbackHost(parsed.Hostname()) {
+		return "", fmt.Errorf("invalid API URL %q (http is only allowed for localhost; use https)", raw)
+	}
 	return parsed.Scheme + "://" + parsed.Host, nil
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func (c *Client) Me(ctx context.Context) (Identity, error) {
