@@ -15,6 +15,9 @@ import (
 
 const MaxHTMLBytes = 512 * 1024
 
+// ErrorTooDeep is reported for documents nested deeper than the parser allows.
+const ErrorTooDeep = "HTML is nested more than 512 levels deep."
+
 var pluginTags = map[string]bool{"object": true, "embed": true, "applet": true}
 
 var urlAttributes = map[string]bool{
@@ -64,7 +67,7 @@ func ValidateHTMLWithOptions(content []byte, options HTMLOptions) HTMLResult {
 	}
 	document, err := html.ParseWithOptions(bytes.NewReader(content), html.ParseOptionEnableScripting(false))
 	if err != nil {
-		result.Errors = append(result.Errors, "HTML document could not be parsed.")
+		result.Errors = append(result.Errors, parseErrorMessage(err))
 		return result
 	}
 	hosts := make(map[string]bool)
@@ -75,7 +78,7 @@ func ValidateHTMLWithOptions(content []byte, options HTMLOptions) HTMLResult {
 		current := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		if current.depth > 512 {
-			result.Errors = append(result.Errors, "HTML is nested more than 512 levels deep.")
+			result.Errors = append(result.Errors, ErrorTooDeep)
 			continue
 		}
 		node := current.node
@@ -360,4 +363,14 @@ func truncateRunes(value string, limit int) string {
 		return string(runes[:limit])
 	}
 	return value
+}
+
+// x/net/html refuses documents with more than 512 open elements and reports it
+// only as an error string. Report it with the same message as our own depth
+// check, so the CLI and the server agree on the shared policy fixtures.
+func parseErrorMessage(err error) string {
+	if strings.Contains(err.Error(), "open stack of elements exceeds") {
+		return ErrorTooDeep
+	}
+	return "HTML document could not be parsed."
 }

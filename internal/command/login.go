@@ -17,8 +17,6 @@ import (
 	"runtime"
 	"strings"
 	"time"
-
-	"github.com/gallez-tech/pageferry-cli/internal/state"
 )
 
 func loginRandom() (string, error) {
@@ -164,11 +162,8 @@ func (a *App) finishLogin(ctx context.Context, origin, authCode, verifier, redir
 		return fmt.Errorf("validate API key: %w", err)
 	}
 	// Persist the resolved origin, including environment overrides, with its key.
-	if err := a.store.SaveConfig(state.Config{APIURL: origin}); err != nil {
-		return fmt.Errorf("save API URL: %w", err)
-	}
-	if err := a.store.SaveCredentials(state.Credentials{APIKey: key, UpdatedAt: a.now().UTC()}); err != nil {
-		return fmt.Errorf("save credentials: %w", err)
+	if err := a.saveKey(origin, key); err != nil {
+		return err
 	}
 	fmt.Fprintf(a.out, "Signed in as %s with key %s.\n", identity.AccountName, identity.APIKeyName)
 	return nil

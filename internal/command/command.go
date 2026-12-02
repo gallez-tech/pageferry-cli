@@ -259,20 +259,14 @@ func (a *App) auth(ctx context.Context, args []string) error {
 				return err
 			}
 		}
-		if raw, ok := options["api-url"]; ok {
-			origin, err := api.ValidateOrigin(raw)
-			if err != nil {
-				return err
-			}
-			if err := a.store.SaveConfig(state.Config{APIURL: origin}); err != nil {
-				return fmt.Errorf("save API URL: %w", err)
-			}
+		origin, err := a.origin(options["api-url"])
+		if err != nil {
+			return err
 		}
-		credentials := state.Credentials{APIKey: key, UpdatedAt: a.now().UTC()}
-		if err := a.store.SaveCredentials(credentials); err != nil {
-			return fmt.Errorf("save credentials: %w", err)
+		if err := a.saveKey(origin, key); err != nil {
+			return err
 		}
-		fmt.Fprintln(a.out, "Credentials saved.")
+		fmt.Fprintf(a.out, "Credentials saved for %s.\n", origin)
 		return nil
 	case "login":
 		if len(args) == 2 && isHelp(args[1]) {
@@ -325,13 +319,8 @@ func (a *App) auth(ctx context.Context, args []string) error {
 				return err
 			}
 		}
-		if _, supplied := options["api-url"]; supplied {
-			if err := a.store.SaveConfig(state.Config{APIURL: origin}); err != nil {
-				return fmt.Errorf("save API URL: %w", err)
-			}
-		}
-		if err := a.store.SaveCredentials(state.Credentials{APIKey: key, UpdatedAt: a.now().UTC()}); err != nil {
-			return fmt.Errorf("save credentials: %w", err)
+		if err := a.saveKey(origin, key); err != nil {
+			return err
 		}
 		fmt.Fprintf(a.out, "\nSigned in as %s with key %s.\n", identity.AccountName, identity.APIKeyName)
 		return nil
@@ -896,18 +885,54 @@ func (a *App) skill(args []string) error {
 }
 
 func (a *App) authenticatedClient(explicitOrigin string) (*api.Client, error) {
-	key := strings.TrimSpace(a.getenv("PAGEFERRY_API_KEY"))
-	if key == "" {
-		key = strings.TrimSpace(a.store.LoadCredentials().APIKey)
-	}
-	if key == "" {
-		return nil, errors.New("no API key configured; run `pageferry auth login` or set PAGEFERRY_API_KEY")
-	}
 	origin, err := a.origin(explicitOrigin)
 	if err != nil {
 		return nil, err
 	}
+	// A key supplied through the environment goes wherever the caller says.
+	if key := strings.TrimSpace(a.getenv("PAGEFERRY_API_KEY")); key != "" {
+		return a.client(origin, key), nil
+	}
+	credentials := a.store.LoadCredentials()
+	key := strings.TrimSpace(credentials.APIKey)
+	if key == "" {
+		return nil, errors.New("no API key configured; run `pageferry auth login` or set PAGEFERRY_API_KEY")
+	}
+	// The saved key only goes to the server that issued it, so a stray
+	// --api-url or PAGEFERRY_API_URL cannot hand it to another host.
+	bound, err := a.savedKeyOrigin(credentials)
+	if err != nil {
+		return nil, err
+	}
+	if origin != bound {
+		return nil, fmt.Errorf("the saved API key belongs to %s, not %s; run `pageferry auth login --api-url %s` or set PAGEFERRY_API_KEY", bound, origin, origin)
+	}
 	return a.client(origin, key), nil
+}
+
+// savedKeyOrigin is the server the saved key was issued for. Keys saved before
+// the origin was recorded belong to the saved API URL, or the default one.
+func (a *App) savedKeyOrigin(credentials state.Credentials) (string, error) {
+	raw := credentials.APIURL
+	if raw == "" {
+		raw = a.store.LoadConfig().APIURL
+	}
+	if raw == "" {
+		raw = defaultAPIURL
+	}
+	return api.ValidateOrigin(raw)
+}
+
+// saveKey stores a key together with the origin it was issued for, and makes
+// that origin the default for later commands.
+func (a *App) saveKey(origin, key string) error {
+	if err := a.store.SaveConfig(state.Config{APIURL: origin}); err != nil {
+		return fmt.Errorf("save API URL: %w", err)
+	}
+	if err := a.store.SaveCredentials(state.Credentials{APIKey: key, APIURL: origin, UpdatedAt: a.now().UTC()}); err != nil {
+		return fmt.Errorf("save credentials: %w", err)
+	}
+	return nil
 }
 
 func (a *App) client(origin, key string) *api.Client {
@@ -921,6 +946,9 @@ func (a *App) origin(explicit string) (string, error) {
 	}
 	if raw == "" {
 		raw = a.store.LoadConfig().APIURL
+	}
+	if raw == "" {
+		raw = a.store.LoadCredentials().APIURL
 	}
 	if raw == "" {
 		raw = defaultAPIURL

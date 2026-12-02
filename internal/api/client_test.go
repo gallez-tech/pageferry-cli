@@ -51,3 +51,16 @@ func TestValidateOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateOriginAllowsHTTPOnlyForLoopback(t *testing.T) {
+	for _, raw := range []string{"https://p.rgf.sh", "http://127.0.0.1:8787", "http://localhost:8787", "http://[::1]:8787"} {
+		if _, err := ValidateOrigin(raw); err != nil {
+			t.Errorf("%s: %v", raw, err)
+		}
+	}
+	for _, raw := range []string{"http://attacker.example", "http://10.0.0.5:8787", "http://localhost.attacker.example"} {
+		if _, err := ValidateOrigin(raw); err == nil {
+			t.Errorf("%s: expected rejection", raw)
+		}
+	}
+}
